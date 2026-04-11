@@ -7,3 +7,20 @@
 #   - delegation_patterns: What works when routing tasks to teams
 #   - coordination_notes: Cross-team dependencies, sequencing insights
 ---
+repo_notes:
+  last_reviewed: 2026-04-11
+  repository_type: "Agent Pi multi-team configuration template plus Pi-native control-room and installer extensions"
+  major_runtime_paths:
+    template_config: ".pi/multi-team/"
+    extension_code: "ext/"
+    shared_logic: "scripts/lib/multi-team-shared.mjs"
+    automation_entrypoints: "scripts/ and justfile"
+  validation_status:
+    basic_checks: "`just check` passed on 2026-04-11"
+    automated_tests: "No substantive source tests found; only a compiled pytest cache artifact is present under tests/__pycache__"
+team_dynamics:
+  - date: 2026-04-11
+    note: "When delegation tooling is unavailable in the harness, repository inspection may need to be performed directly to keep user progress moving."
+coordination_notes:
+  - date: 2026-04-11
+    note: "Best next-step discussions for this repo should emphasize hardening delegation/runtime behavior, adding real tests, and documenting installer/control-room workflows."
