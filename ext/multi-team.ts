@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@mariozechner/pi-coding-agent';
 import { Type } from '@sinclair/typebox';
+import { truncateToWidth, visibleWidth } from '@mariozechner/pi-tui';
 import { MissionControlOverlay } from './mission-control.js';
 import {
   agentSupportsDelegate,
@@ -31,6 +32,14 @@ export default function register(pi: ExtensionAPI): void {
   const config = loadConfig(repoRoot);
   const currentAgent = (process.env.MULTI_TEAM_CURRENT_AGENT || 'orchestrator').trim();
   const autoOverlay = process.env.MULTI_TEAM_STARTUP_OVERLAY === '1';
+  let chatMode = false;
+  const directChatPrompt = [
+    'You are in direct chat mode.',
+    'Respond directly as the current model.',
+    'Do not act as the multi-team orchestrator.',
+    'Do not delegate unless the user explicitly asks to return to multi-agent orchestration.',
+    'Keep the interaction conversational and helpful.'
+  ].join('\n');
   const seededRuntime = ensureRuntimePaths(repoRoot);
   const runtime = {
     ...seededRuntime,
@@ -47,9 +56,20 @@ export default function register(pi: ExtensionAPI): void {
     return [
       'Ctrl+Alt+M — open mission control overlay',
       '/control-room — open mission control overlay',
+      'Enter — launch selected startup action',
       'delegate() — orchestrator/leads delegate work',
-      'Interactive startup shows widget immediately',
       'Headless runs still work via just run',
+    ];
+  }
+
+  function buildLaunchItems(): Array<{ label: string; prompt: string }> {
+    return [
+      { label: 'Architecture review', prompt: 'Review this repository architecture, summarize the major subsystems, and recommend the top 3 improvements.' },
+      { label: 'Plan a feature', prompt: 'Create an implementation plan for the feature I describe next. Identify affected teams, dependencies, and validation steps.' },
+      { label: 'Debug an issue', prompt: 'Investigate the bug I describe next. Triage likely causes, delegate as needed, and return the most likely fix path.' },
+      { label: 'Security review', prompt: 'Run a security-oriented review of this codebase and prioritize the most important risks and mitigations.' },
+      { label: 'Validation pass', prompt: 'Review the current state of the project for correctness, missing tests, and release readiness.' },
+      { label: 'Repo summary', prompt: 'Summarize this repository, its structure, and the best next actions for the team.' },
     ];
   }
 
@@ -59,27 +79,45 @@ export default function register(pi: ExtensionAPI): void {
       return;
     }
     overlayOpen = true;
-    await ctx.ui.custom<void>((tui, theme, _keybindings, done) => new MissionControlOverlay(tui, theme, {
+    const launchPrompt = await ctx.ui.custom<string | undefined>((tui, theme, _keybindings, done) => new MissionControlOverlay(tui, theme, {
       currentAgent,
       modelLabel: ctx.model?.id || 'no-model',
       shortcuts: buildOverlayShortcuts(),
+      launchItems: buildLaunchItems(),
       teams: (config.teams || []).map((team: any) => ({
         name: team['team-name'],
         lead: team.lead?.name || 'lead',
         members: (team.members || []).map((member: any) => `${member.name} — ${member['consult-when'] || member.consultWhen || 'specialist'}`),
       })),
       recent: () => state.recent,
-      onClose: () => done(undefined),
+      onClose: (action) => done(action),
     }), {
       overlay: true,
-      overlayOptions: { anchor: 'center', width: '70%', maxHeight: '80%', margin: 1 },
+      overlayOptions: {
+        anchor: 'center',
+        width: '100%',
+        maxHeight: '100%',
+        margin: 0,
+      },
     });
     overlayOpen = false;
+    if (launchPrompt) {
+      state.recent.push(`Launch action selected: ${launchPrompt.slice(0, 60)}`);
+      await pi.sendUserMessage(launchPrompt);
+    }
   }
 
   function updateDashboard(ctx: ExtensionContext | null): void {
     if (!ctx?.hasUI) return;
-    ctx.ui.setStatus('multi-team', ctx.ui.theme.fg('accent', 'Ctrl+Alt+M mission-control'));
+    ctx.ui.setFooter((tui, theme, _footerData) => ({
+      invalidate() {},
+      render(width: number): string[] {
+        const left = theme.fg('accent', 'Ctrl+Alt+M mission-control') + theme.fg('dim', '  Ctrl+Alt+C chat-mode');
+        const right = ' ' + theme.fg('accent', currentAgent) + theme.fg('dim', chatMode ? ' • Chat' : ' • Team');
+        const pad = ' '.repeat(Math.max(1, width - visibleWidth(left) - visibleWidth(right)));
+        return [truncateToWidth(left + pad + right, width)];
+      },
+    }));
   }
 
   async function runChild(agentId: string, question: string): Promise<RunResult> {
@@ -131,6 +169,11 @@ export default function register(pi: ExtensionAPI): void {
     });
   }
 
+  pi.on('before_agent_start', async (event) => {
+    if (!chatMode || currentAgent !== 'orchestrator') return;
+    return { systemPrompt: directChatPrompt };
+  });
+
   const delegateTool: ToolDefinition<typeof DelegateSchema> = {
     name: 'delegate',
     label: 'Delegate',
@@ -171,11 +214,29 @@ export default function register(pi: ExtensionAPI): void {
       updateDashboard(ctx);
     },
   });
+  pi.registerCommand('chat-mode', {
+    description: 'Toggle direct chat mode for the current model, bypassing the orchestrator prompt.',
+    handler: async (_args, ctx) => {
+      chatMode = !chatMode;
+      state.recent.push(`Chat mode ${chatMode ? 'enabled' : 'disabled'}`);
+      ctx.ui.notify(chatMode ? 'Chat mode enabled' : 'Chat mode disabled', 'info');
+      updateDashboard(ctx);
+    },
+  });
   pi.registerShortcut('ctrl+alt+m', {
     description: 'Open the mission control overlay',
     handler: async (ctx) => {
       lastCtx = ctx;
       await openMissionControl(ctx);
+      updateDashboard(ctx);
+    },
+  });
+  pi.registerShortcut('ctrl+alt+c', {
+    description: 'Toggle direct chat mode',
+    handler: async (ctx) => {
+      chatMode = !chatMode;
+      state.recent.push(`Chat mode ${chatMode ? 'enabled' : 'disabled'}`);
+      ctx.ui.notify(chatMode ? 'Chat mode enabled' : 'Chat mode disabled', 'info');
       updateDashboard(ctx);
     },
   });
@@ -185,7 +246,7 @@ export default function register(pi: ExtensionAPI): void {
     updateDashboard(ctx);
     if (ctx.hasUI && currentAgent === 'orchestrator') {
       ctx.ui.notify(
-        `Multi-Team Control Room ready\n${config.teams?.length || 0} teams active\nCtrl+Alt+M or /control-room opens Mission Control`,
+        `Multi-Team Control Room ready\n${config.teams?.length || 0} teams active\nCtrl+Alt+M or /control-room opens Mission Control\nCtrl+Alt+C or /chat-mode toggles direct chat`,
         'info',
       );
     }
@@ -196,7 +257,7 @@ export default function register(pi: ExtensionAPI): void {
   });
   pi.on('session_shutdown', () => {
     if (lastCtx?.hasUI) {
-      lastCtx.ui.setStatus('multi-team', undefined);
+      lastCtx.ui.setFooter(undefined);
     }
   });
 }

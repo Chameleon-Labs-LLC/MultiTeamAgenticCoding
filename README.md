@@ -577,6 +577,10 @@ just resume
 
 - `team` launches the interactive Pi-native control room with `ext/multi-team.ts`
 - `team` now uses a startup notification + Mission Control overlay instead of a persistent startup widget
+- Mission Control now has an opinionated Launch tab; pressing Enter on a launch action sends that action as the next user message
+- Mission Control now renders inside a bordered panel with 1-space padding and requests true terminal-filling overlay sizing (`width: "100%"`, `maxHeight: "100%"`, `margin: 0`)
+- `Ctrl+Alt+C` or `/chat-mode` toggles direct chat mode, which bypasses the orchestrator prompt and chats directly with the current model
+- the footer now right-justifies the current agent/mode label so it no longer duplicates awkwardly with the left-side control hints
 - `run` executes the orchestrator headlessly
 - `resume` resumes the last multi-team session
 - `smoke-delegate` performs a stricter end-to-end delegation smoke test once Pi provider auth is configured
