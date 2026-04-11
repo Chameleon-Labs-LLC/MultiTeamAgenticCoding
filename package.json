@@ -1,0 +1,9 @@
+{
+  "name": "multi-team-agentic-coding",
+  "version": "0.2.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "yaml": "^2.8.1"
+  }
+}

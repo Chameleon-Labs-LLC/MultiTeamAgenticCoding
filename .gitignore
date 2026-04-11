@@ -3,6 +3,7 @@
 !.pi/multi-team/sessions/.gitkeep
 .pi/multi-team/logs/*
 !.pi/multi-team/logs/.gitkeep
+.pi/multi-team/runtime/
 
 # Expertise files (agent mental models grow per-project, don't share across clones)
 # Uncomment the next line if you want expertise to be local-only:

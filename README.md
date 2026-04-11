@@ -542,3 +542,49 @@ A simple backend question routes to the Orchestrator plus Engineering Lead plus 
 - Inspired by [IndyDevDan](https://github.com/indydevdan)'s multi-team agentic coding system and approach to structured agent delegation
 - Built for the [Agent Pi](https://github.com/agentpi) agentic coding harness
 - Uses Claude models by [Anthropic](https://anthropic.com)
+
+---
+
+## Pi-native installer and control room
+
+This repo now includes a Pi-native installer and a Pi-native control-room dashboard.
+
+### Install dependencies
+
+```bash
+just deps
+```
+
+### Installer commands
+
+```bash
+just installer /absolute/path/to/target-repo
+just installer-plan /absolute/path/to/target-repo
+just installer-apply /absolute/path/to/target-repo
+```
+
+- `installer` launches Pi with the `ext/multi-team-installer.ts` widget/dashboard.
+- `installer-plan` prints a headless merge preview.
+- `installer-apply` performs the default merge headlessly.
+
+### Main system commands
+
+```bash
+just team "Plan and implement rate limiting for login"
+just run "Summarize the architecture and recommend next steps"
+just resume
+```
+
+- `team` launches the interactive Pi-native control room with `ext/multi-team.ts`
+- `team` now uses a startup notification + Mission Control overlay instead of a persistent startup widget
+- `run` executes the orchestrator headlessly
+- `resume` resumes the last multi-team session
+- `smoke-delegate` performs a stricter end-to-end delegation smoke test once Pi provider auth is configured
+
+### What changed in v0.2.0
+
+1. `.claude/settings.local.json` is now sanitized in the template instead of shipping a machine-specific `Read(...)` path.
+2. Installer writes `.pi/multi-team/install-metadata.yaml` with template version + mapping metadata.
+3. Monorepo and optional future specialist-role guidance is documented in follow-up plans.
+4. A Pi-native control-room dashboard now exists for the main system, instead of relying on a Python TUI.
+5. The main control room now has a keyboard-driven Mission Control overlay (`Ctrl+Alt+M` or `/control-room`) and a startup dashboard/overlay in interactive mode.

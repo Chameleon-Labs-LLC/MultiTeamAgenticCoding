@@ -1,0 +1,11 @@
+{
+  "name": "multi-team-ext",
+  "version": "0.2.0",
+  "type": "module",
+  "private": true,
+  "peerDependencies": {
+    "@mariozechner/pi-coding-agent": "*",
+    "@mariozechner/pi-tui": "*",
+    "@sinclair/typebox": "*"
+  }
+}
