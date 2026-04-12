@@ -80,6 +80,37 @@ function recommendRole(role, dirs, fallback, reason) {
   return { role, selected: scored.length ? scored[0][1] : fallback, candidates, reason };
 }
 
+function inspectDirectorySignals(root, relative, maxDepth = 2) {
+  const full = path.join(root, relative);
+  const signals = { python: 0, frontend: 0 };
+  if (!fs.existsSync(full) || !fs.statSync(full).isDirectory()) return signals;
+
+  function walk(current, depth) {
+    if (depth > maxDepth) return;
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue;
+        walk(path.join(current, entry.name), depth + 1);
+        continue;
+      }
+      const lower = entry.name.toLowerCase();
+      if (lower.endsWith('.py')) signals.python += 1;
+      if (
+        lower.endsWith('.tsx') ||
+        lower.endsWith('.jsx') ||
+        lower.endsWith('.vue') ||
+        lower.endsWith('.svelte') ||
+        lower === 'index.html'
+      ) {
+        signals.frontend += 1;
+      }
+    }
+  }
+
+  walk(full, 0);
+  return signals;
+}
+
 export function analyzeRepository(repoRoot) {
   const root = path.resolve(repoRoot);
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
@@ -97,6 +128,18 @@ export function analyzeRepository(repoRoot) {
   const frameworkHints = Object.entries(FRAMEWORK_HINTS)
     .filter(([name]) => fs.existsSync(path.join(root, name)))
     .map(([, msg]) => msg);
+  const pythonProject = topFiles.includes('pyproject.toml') || topFiles.includes('requirements.txt');
+  const appSignals = directories.includes('app') ? inspectDirectorySignals(root, 'app') : null;
+
+  if (pythonProject && appSignals?.python && pathRecommendations.backend.selected === 'src/backend') {
+    pathRecommendations.backend.selected = 'app';
+    pathRecommendations.backend.candidates = ['app', ...pathRecommendations.backend.candidates.filter((candidate) => candidate !== 'app')];
+  }
+
+  if (appSignals?.python && !appSignals.frontend && pathRecommendations.frontend.selected === 'app') {
+    pathRecommendations.frontend.selected = 'src/frontend';
+  }
+
   const warnings = [];
   const recommendations = [];
   const hasExistingInstall = fs.existsSync(path.join(root, '.pi', 'multi-team'));
@@ -143,6 +186,10 @@ export function loadTemplate(templateRoot, analysis, selectedPaths) {
   for (const full of templateFiles(templateRoot)) {
     const rel = path.relative(templateRoot, full).replace(/\\/g, '/');
     template[rel] = replaceMappedPaths(fs.readFileSync(full, 'utf8'), selectedPaths);
+  }
+  const justfilePath = path.join(templateRoot, 'justfile');
+  if (fs.existsSync(justfilePath)) {
+    template['justfile'] = fs.readFileSync(justfilePath, 'utf8');
   }
   template['.claude/settings.local.json'] = sanitizeClaudeSettings(analysis.root);
   template['.pi/multi-team/install-metadata.yaml'] = yaml.stringify({
@@ -226,6 +273,72 @@ function mergeJson(templateText, targetText) {
   return JSON.stringify({ ...template, ...target, permissions: { ...(template.permissions || {}), ...(target.permissions || {}), allow } }, null, 2) + '\n';
 }
 
+function parseJustfile(text) {
+  const lines = text.split(/\r?\n/);
+  const preamble = [];
+  const recipes = [];
+  let current = null;
+
+  for (const line of lines) {
+    const recipeMatch = line.match(/^([a-zA-Z_][a-zA-Z0-9_-]*)\s*[^=]/);
+    if (recipeMatch && !line.startsWith('set ') && !line.startsWith('export ') && !line.startsWith('#') && !line.startsWith(' ') && !line.startsWith('\t')) {
+      if (current) recipes.push(current);
+      current = { name: recipeMatch[1], lines: [line] };
+    } else if (current && (line.startsWith('  ') || line.startsWith('\t') || line.trim() === '')) {
+      current.lines.push(line);
+    } else {
+      if (current) {
+        recipes.push(current);
+        current = null;
+      }
+      preamble.push(line);
+    }
+  }
+  if (current) recipes.push(current);
+
+  // Trim trailing blank lines from each recipe
+  for (const recipe of recipes) {
+    while (recipe.lines.length > 1 && recipe.lines[recipe.lines.length - 1].trim() === '') {
+      recipe.lines.pop();
+    }
+  }
+
+  return { preamble, recipes };
+}
+
+function mergeJustfile(templateText, targetText) {
+  const template = parseJustfile(templateText);
+  const target = parseJustfile(targetText);
+  const targetNames = new Set(target.recipes.map((r) => r.name));
+
+  // Start with target preamble (preserves user's settings)
+  const mergedPreamble = target.preamble.slice();
+
+  // Add any preamble lines from template that aren't in target
+  for (const line of template.preamble) {
+    if (line.startsWith('set ') && !mergedPreamble.some((l) => l.startsWith(line.split(':=')[0]))) {
+      mergedPreamble.push(line);
+    }
+  }
+
+  // Keep all target recipes, then append new template recipes
+  const mergedRecipes = [...target.recipes];
+  for (const recipe of template.recipes) {
+    if (!targetNames.has(recipe.name)) {
+      mergedRecipes.push(recipe);
+    }
+  }
+
+  // Reassemble
+  const parts = [];
+  const preambleText = mergedPreamble.join('\n').trimEnd();
+  if (preambleText) parts.push(preambleText);
+  for (const recipe of mergedRecipes) {
+    parts.push(recipe.lines.join('\n'));
+  }
+  return parts.join('\n\n') + '\n';
+}
+
 export function buildConflicts(template, analysis) {
   const conflicts = [];
   for (const [relativePath, templateContent] of Object.entries(template).sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -249,6 +362,9 @@ export function buildConflicts(template, analysis) {
     } else if (relativePath.endsWith('install-metadata.yaml')) {
       mergedContent = templateContent;
       reason = 'Refresh installer metadata/versioning.';
+    } else if (relativePath === 'justfile') {
+      mergedContent = mergeJustfile(templateContent, targetContent);
+      reason = 'Merge template recipes into existing justfile, preserving local recipes and settings.';
     } else if (relativePath.endsWith('-mental-model.yaml')) {
       mergedContent = targetContent.trim() ? targetContent : templateContent;
       reason = 'Existing mental models are project state and should not be overwritten.';
