@@ -1,7 +1,11 @@
 # Multi-Team Agentic Coding
 
 A complete Agent Pi configuration for multi-team agentic software development. Three specialized teams. Ten agents. One orchestrator.
-
+![MultiTeamAgenticCoding Mission Control 1.png](screenshots/MultiTeamAgenticCoding%20Mission%20Control%201.png)
+![MultiTeamAgenticCoding Mission Control 2.png](screenshots/MultiTeamAgenticCoding%20Mission%20Control%202.png)
+![MultiTeamAgenticCoding Mission Control 3.png](screenshots/MultiTeamAgenticCoding%20Mission%20Control%203.png)
+![MultiTeamAgenticCoding Mission Control 4.png](screenshots/MultiTeamAgenticCoding%20Mission%20Control%204.png)
+![MultiTeamAgenticCoding main window.png](screenshots/MultiTeamAgenticCoding%20main%20window.png)
 ---
 
 ## Overview
